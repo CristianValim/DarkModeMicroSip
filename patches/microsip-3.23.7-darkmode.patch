@@ -1,0 +1,866 @@
+diff --git a/microsip/ButtonBottom.cpp b/microsip/ButtonBottom.cpp
+index 441565c..5b4c5ae 100644
+--- a/microsip/ButtonBottom.cpp
++++ b/microsip/ButtonBottom.cpp
+@@ -37,6 +37,27 @@ CButtonBottom::CButtonBottom()
+ 	m_clrButtonTextPushed = RGB(255, 255, 255);
+ }
+ 
++void CButtonBottom::SetDark(bool dark)
++{
++	if (dark) {
++		m_clrButton = RGB(55, 55, 55);
++		m_clrButtonHover = RGB(70, 70, 70);
++		m_clrButtonPushed = RGB(0, 103, 192);
++		m_clrButtonText = RGB(240, 240, 240);
++		m_clrButtonTextPushed = RGB(255, 255, 255);
++	}
++	else {
++		m_clrButton = RGB(255, 255, 255);
++		m_clrButtonHover = RGB(224, 238, 249);
++		m_clrButtonPushed = RGB(92, 145, 219);
++		m_clrButtonText = RGB(0, 0, 0);
++		m_clrButtonTextPushed = RGB(255, 255, 255);
++	}
++	if (GetSafeHwnd()) {
++		Invalidate();
++	}
++}
++
+ CButtonBottom::~CButtonBottom()
+ {
+ }
+diff --git a/microsip/ButtonBottom.h b/microsip/ButtonBottom.h
+index c5cd6f0..0f92d89 100644
+--- a/microsip/ButtonBottom.h
++++ b/microsip/ButtonBottom.h
+@@ -38,4 +38,5 @@ protected:
+ public: 
+ 	void OnKillFocus(CWnd* pNewWnd);
+ 	void DrawItem(LPDRAWITEMSTRUCT lpDIS);
++	void SetDark(bool dark);
+ };
+diff --git a/microsip/ButtonDialer.cpp b/microsip/ButtonDialer.cpp
+index a244d9b..f7d7b1b 100644
+--- a/microsip/ButtonDialer.cpp
++++ b/microsip/ButtonDialer.cpp
+@@ -20,6 +20,7 @@
+ #include "ButtonDialer.h"
+ #include "Strsafe.h"
+ #include "const.h"
++#include "ThemeDialog.h"
+ 
+ /////////////////////////////////////////////////////////////////////////////
+ // CButtonDialer
+@@ -115,7 +116,8 @@ void CButtonDialer::DrawItem(LPDRAWITEMSTRUCT lpDrawItemStruct)
+ 	dc.Attach(lpDrawItemStruct->hDC);		//Get device context object
+ 	CRect rt;
+ 	rt = lpDrawItemStruct->rcItem;		//Get button rect
+-	dc.FillSolidRect(rt, dc.GetBkColor());
++	bool dark = DarkTheme::IsActive();
++	dc.FillSolidRect(rt, dark ? DarkTheme::Bg : dc.GetBkColor());
+ 	dc.SetBkMode(TRANSPARENT);
+ 
+ 	CRect rtl = rt;
+@@ -168,7 +170,7 @@ void CButtonDialer::DrawItem(LPDRAWITEMSTRUCT lpDrawItemStruct)
+ 		// Do your text drawing
+ 		rtl.left += x12;
+ 		rtl.right -= x4;
+-		crOldColor = dc.SetTextColor(RGB(127, 127, 127));
++		crOldColor = dc.SetTextColor(dark ? RGB(150, 150, 150) : RGB(127, 127, 127));
+ 		dc.DrawText(letters, rtl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+ 		dc.SetTextColor(crOldColor);
+ 		// Always select the old font back into the DC
+@@ -176,10 +178,10 @@ void CButtonDialer::DrawItem(LPDRAWITEMSTRUCT lpDrawItemStruct)
+ 	}
+ 	else {
+ 		if (forceNumeric) {
+-			crOldColor = dc.SetTextColor(RGB(80, 80, 80));
++			crOldColor = dc.SetTextColor(dark ? RGB(220, 220, 220) : RGB(80, 80, 80));
+ 		}
+ 		else {
+-			crOldColor = dc.SetTextColor(RGB(127, 127, 127));
++			crOldColor = dc.SetTextColor(dark ? RGB(170, 170, 170) : RGB(127, 127, 127));
+ 		}
+ 		dc.DrawText(strTemp, rt, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+ 		dc.SetTextColor(crOldColor);
+diff --git a/microsip/ButtonEx.cpp b/microsip/ButtonEx.cpp
+index b6f3096..0fb07fd 100644
+--- a/microsip/ButtonEx.cpp
++++ b/microsip/ButtonEx.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include "stdafx.h"
+ #include "ButtonEx.h"   
++#include "ThemeDialog.h"
+ 
+  // CButtonEx   
+ IMPLEMENT_DYNAMIC(CButtonEx, CMFCButton)
+@@ -50,8 +51,14 @@ BOOL CButtonEx::EnableWindow(BOOL bEnable)
+         Invalidate();
+     }
+     else {
+-        SetTextColor(RGB(0, 0, 0));
+-        SetFaceColor(RGB(222, 222, 222), FALSE);
++        if (DarkTheme::IsActive()) {
++            SetTextColor(RGB(140, 140, 140));
++            SetFaceColor(RGB(55, 55, 55), FALSE);
++        }
++        else {
++            SetTextColor(RGB(0, 0, 0));
++            SetFaceColor(RGB(222, 222, 222), FALSE);
++        }
+         Invalidate();
+     }
+     return CMFCButton::EnableWindow(bEnable);
+diff --git a/microsip/ButtonSafe.cpp b/microsip/ButtonSafe.cpp
+index 60c8d7c..32507b5 100644
+--- a/microsip/ButtonSafe.cpp
++++ b/microsip/ButtonSafe.cpp
+@@ -22,9 +22,37 @@
+ // CButtonSafe   
+ IMPLEMENT_DYNAMIC(CButtonSafe, CMFCButton)
+ 
++void CButtonSafe::SetDark(bool dark)
++{
++	if (m_bDark == dark) {
++		return;
++	}
++	m_bDark = dark;
++	m_bDontUseWinXPTheme = dark;
++	m_nFlatStyle = dark ? CMFCButton::BUTTONSTYLE_NOBORDERS : CMFCButton::BUTTONSTYLE_3D;
++	if (!dark) {
++		m_clrFace = (COLORREF)-1;
++		m_clrRegular = (COLORREF)-1;
++	}
++	if (GetSafeHwnd()) {
++		Invalidate();
++	}
++}
++
+ void CButtonSafe::DrawItem(LPDRAWITEMSTRUCT lpDIS)
+ {
+ 	if (lpDIS && lpDIS->hDC) {
++		if (m_bDark) {
++			// speed dial buttons in dark theme
++			if ((m_bCheckButton && m_bChecked) || m_bPushed) {
++				m_clrFace = RGB(0, 103, 192);
++				m_clrRegular = RGB(255, 255, 255);
++			}
++			else {
++				m_clrFace = m_bHover ? RGB(70, 70, 70) : RGB(55, 55, 55);
++				m_clrRegular = RGB(240, 240, 240);
++			}
++		}
+ 		CMFCButton::DrawItem(lpDIS);
+ 	}
+ }
+diff --git a/microsip/ButtonSafe.h b/microsip/ButtonSafe.h
+index da86988..02b7a30 100644
+--- a/microsip/ButtonSafe.h
++++ b/microsip/ButtonSafe.h
+@@ -26,4 +26,7 @@ class CButtonSafe : public CMFCButton
+ 	// Overrides
+ public:
+ 	virtual void DrawItem(LPDRAWITEMSTRUCT lpDrawItemStruct);
++	void SetDark(bool dark);
++private:
++	bool m_bDark = false;
+ };
+diff --git a/microsip/Calls.cpp b/microsip/Calls.cpp
+index 4bba63e..fb49110 100644
+--- a/microsip/Calls.cpp
++++ b/microsip/Calls.cpp
+@@ -44,6 +44,7 @@ enum {
+ Calls::Calls(CWnd* pParent /*=NULL*/)
+     : CBaseDialog(Calls::IDD, pParent)
+ {
++    m_bAllowDark = true;
+     Create(IDD, pParent);
+ }
+ 
+@@ -66,7 +67,7 @@ BOOL Calls::OnInitDialog()
+     imageList = new CImageList();
+     int b = MulDiv(16, dpiY, 96);
+     imageList->Create(b, b, ILC_COLOR32, 3, 3);
+-    imageList->SetBkColor(RGB(255, 255, 255));
++    imageList->SetBkColor(CLR_NONE);
+     imageList->Add(theApp.LoadIcon(IDI_CALL_OUT));
+     imageList->Add(theApp.LoadIcon(IDI_CALL_IN));
+     imageList->Add(theApp.LoadIcon(IDI_CALL_MISS));
+@@ -90,6 +91,8 @@ BOOL Calls::OnInitDialog()
+     m_list.InsertColumn(MSIP_CALLS_COL_DURATION, Translate(_T("Duration")), LVCFMT_LEFT, accountSettings.callsWidth3 > 0 ? accountSettings.callsWidth3 : 70);
+     m_list.InsertColumn(MSIP_CALLS_COL_INFO, Translate(_T("Information")), LVCFMT_LEFT, accountSettings.callsWidth4 > 0 ? accountSettings.callsWidth4 : 120);
+ 
++    DarkTheme::ThemeListCtrl(&m_list, IsDark());
++
+     CString filename = accountSettings.pathRoaming + _T("call_log.db");
+     static Database db(CStringToUtf8(filename));
+     try {
+@@ -114,6 +117,12 @@ BOOL Calls::OnInitDialog()
+     return TRUE;
+ }
+ 
++void Calls::ApplyTheme()
++{
++    CBaseDialog::ApplyTheme();
++    DarkTheme::ThemeListCtrl(&m_list, IsDark());
++}
++
+ void Calls::OnCreated()
+ {
+     m_list.SetSortColumn(2, false);
+diff --git a/microsip/Calls.h b/microsip/Calls.h
+index 4b50dfc..a1ae3b9 100644
+--- a/microsip/Calls.h
++++ b/microsip/Calls.h
+@@ -28,6 +28,7 @@ class Calls :
+ 	public CBaseDialog
+ {
+ public:
++    void ApplyTheme() override;
+     Calls(CWnd* pParent = NULL);	// standard constructor
+     ~Calls();
+     enum { IDD = IDD_CALLS };
+diff --git a/microsip/Contacts.cpp b/microsip/Contacts.cpp
+index 6497f53..7519017 100644
+--- a/microsip/Contacts.cpp
++++ b/microsip/Contacts.cpp
+@@ -41,6 +41,7 @@ static bool blinkState = false;
+ Contacts::Contacts(CWnd* pParent /*=NULL*/)
+ 	: CBaseDialog(Contacts::IDD, pParent)
+ {
++	m_bAllowDark = true;
+ 	Create(IDD, pParent);
+ }
+ 
+@@ -77,6 +78,8 @@ BOOL Contacts::OnInitDialog()
+ 	m_list.InsertColumn(1, Translate(_T("Number")), LVCFMT_LEFT, accountSettings.contactsWidth1 > 0 ? accountSettings.contactsWidth1 : 100);
+ 	m_list.InsertColumn(2, Translate(_T("Information")), LVCFMT_LEFT, accountSettings.contactsWidth2 > 0 ? accountSettings.contactsWidth2 : 120);
+ 
++    DarkTheme::ThemeListCtrl(&m_list, IsDark());
++
+     CString filename = accountSettings.pathRoaming + _T("contacts.db");
+     static Database db(CStringToUtf8(filename));
+     try {
+@@ -99,6 +102,12 @@ BOOL Contacts::OnInitDialog()
+ 	return TRUE;
+ }
+ 
++void Contacts::ApplyTheme()
++{
++	CBaseDialog::ApplyTheme();
++	DarkTheme::ThemeListCtrl(&m_list, IsDark());
++}
++
+ void Contacts::OnCreated()
+ {
+ 	m_list.SetSortColumn(0, true);
+diff --git a/microsip/Contacts.h b/microsip/Contacts.h
+index dce6fce..320c540 100644
+--- a/microsip/Contacts.h
++++ b/microsip/Contacts.h
+@@ -29,6 +29,7 @@ class Contacts :
+ 	public CBaseDialog
+ {
+ public:
++	void ApplyTheme() override;
+ 	Contacts(CWnd* pParent = NULL);	// standard constructor
+ 	~Contacts();
+ 	enum { IDD = IDD_CONTACTS };
+diff --git a/microsip/Dialer.cpp b/microsip/Dialer.cpp
+index 208e54e..75a6ec7 100644
+--- a/microsip/Dialer.cpp
++++ b/microsip/Dialer.cpp
+@@ -38,6 +38,7 @@ Dialer::Dialer(CWnd* pParent /*=NULL*/)
+     delayedDTMF = false;
+     m_hasVoicemail = false;
+     m_isButtonVoicemailVisible = false;
++    m_bAllowDark = true;
+     Create(IDD, pParent);
+ }
+ 
+@@ -238,6 +239,7 @@ void Dialer::RebuildButtons(bool init)
+     }
+ 
+     RebuildShortcuts(init);
++    UpdateDarkControls();
+ }
+ 
+ 
+@@ -373,6 +375,7 @@ void Dialer::RebuildShortcuts(bool init)
+     if (!init) {
+         SetWindowPos(NULL, 0, 0, windowRect.Width(), windowRect.Height(), SWP_NOZORDER | SWP_NOMOVE);
+     }
++    UpdateDarkControls();
+ }
+ 
+ void Dialer::PresenceSubscribe()
+@@ -658,9 +661,34 @@ BOOL Dialer::OnInitDialog()
+ 
+     UpdateCallButton();
+ 
++    m_themeReady = true;
++    UpdateDarkControls();
++
+     return TRUE;
+ }
+ 
++void Dialer::ApplyTheme()
++{
++    CBaseDialog::ApplyTheme();
++    UpdateDarkControls();
++}
++
++void Dialer::UpdateDarkControls()
++{
++    if (!m_themeReady) {
++        return;
++    }
++    // buttons created after OnInitDialog (shortcuts, DND/AA/...) get the theme too
++    ApplyThemeToChildren();
++    bool dark = IsDark();
++    m_SliderCtrlInput.IsDark = dark;
++    m_SliderCtrlOutput.IsDark = dark;
++    m_SliderCtrlInput.Invalidate();
++    m_SliderCtrlOutput.Invalidate();
++    m_ButtonCall.EnableWindow(m_ButtonCall.IsWindowEnabled());
++    m_ButtonEnd.EnableWindow(m_ButtonEnd.IsWindowEnabled());
++}
++
+ int Dialer::OnCreate(LPCREATESTRUCT lpCreateStruct)
+ {
+     if (mainDlg->widthAdd || mainDlg->heightAdd) {
+diff --git a/microsip/Dialer.h b/microsip/Dialer.h
+index 4874582..b4bd021 100644
+--- a/microsip/Dialer.h
++++ b/microsip/Dialer.h
+@@ -73,6 +73,9 @@ class Dialer :
+ 	BOOL delayedDTMF;
+ 
+ public:
++    void ApplyTheme() override;
++    void UpdateDarkControls();
++    bool m_themeReady = false;
+     BOOL muteOutput;
+     BOOL muteInput;
+ 
+diff --git a/microsip/ThemeDialog.cpp b/microsip/ThemeDialog.cpp
+index c141abd..16376d8 100644
+--- a/microsip/ThemeDialog.cpp
++++ b/microsip/ThemeDialog.cpp
+@@ -19,6 +19,8 @@
+ #include "stdafx.h"
+ #include "ThemeDialog.h"
+ #include "microsip.h"
++#include "ButtonBottom.h"
++#include "ButtonSafe.h"
+ 
+ #pragma comment(lib, "dwmapi.lib") 
+ 
+@@ -26,6 +28,220 @@
+ #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+ #endif
+ 
++//------------------------------------------------------------------------
++// DarkTheme helpers
++//------------------------------------------------------------------------
++namespace DarkTheme {
++    static bool s_dark = false;
++
++    HBRUSH BgBrush()
++    {
++        static HBRUSH br = CreateSolidBrush(Bg);
++        return br;
++    }
++
++    HBRUSH CtlBrush()
++    {
++        static HBRUSH br = CreateSolidBrush(Ctl);
++        return br;
++    }
++
++    bool IsActive()
++    {
++        return s_dark;
++    }
++
++    void SetActive(bool dark)
++    {
++        s_dark = dark;
++    }
++
++    // List headers (Calls/Contacts): custom painted in dark mode
++    static LRESULT CALLBACK HeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR)
++    {
++        if (s_dark) {
++            if (uMsg == WM_ERASEBKGND) {
++                return TRUE;
++            }
++            if (uMsg == WM_PAINT) {
++                PAINTSTRUCT ps;
++                HDC hdc = ::BeginPaint(hWnd, &ps);
++                RECT rcClient;
++                ::GetClientRect(hWnd, &rcClient);
++                ::FillRect(hdc, &rcClient, CtlBrush());
++                HFONT hFont = (HFONT)::SendMessage(hWnd, WM_GETFONT, 0, 0);
++                HFONT hOldFont = hFont ? (HFONT)::SelectObject(hdc, hFont) : NULL;
++                ::SetBkMode(hdc, TRANSPARENT);
++                ::SetTextColor(hdc, TextDim);
++                HPEN hPen = ::CreatePen(PS_SOLID, 1, Border);
++                HPEN hOldPen = (HPEN)::SelectObject(hdc, hPen);
++                HBRUSH hArrow = ::CreateSolidBrush(TextDim);
++                int count = Header_GetItemCount(hWnd);
++                for (int i = 0; i < count; i++) {
++                    RECT rc;
++                    Header_GetItemRect(hWnd, i, &rc);
++                    ::MoveToEx(hdc, rc.right - 1, rc.top + 3, NULL);
++                    ::LineTo(hdc, rc.right - 1, rc.bottom - 3);
++                    TCHAR text[256] = { 0 };
++                    HDITEM hdi = { 0 };
++                    hdi.mask = HDI_TEXT | HDI_FORMAT;
++                    hdi.pszText = text;
++                    hdi.cchTextMax = 255;
++                    Header_GetItem(hWnd, i, &hdi);
++                    RECT rcText = rc;
++                    rcText.left += 6;
++                    rcText.right -= 6;
++                    if (hdi.fmt & (HDF_SORTUP | HDF_SORTDOWN)) {
++                        // sort arrow centered at the top, like Windows does
++                        int cx = (rc.left + rc.right) / 2;
++                        int cy = rc.top + 3;
++                        POINT pts[3];
++                        if (hdi.fmt & HDF_SORTUP) {
++                            pts[0] = { cx - 4, cy + 4 }; pts[1] = { cx + 4, cy + 4 }; pts[2] = { cx, cy };
++                        }
++                        else {
++                            pts[0] = { cx - 4, cy }; pts[1] = { cx + 4, cy }; pts[2] = { cx, cy + 4 };
++                        }
++                        HBRUSH hOldBr = (HBRUSH)::SelectObject(hdc, hArrow);
++                        HPEN hNull = (HPEN)::SelectObject(hdc, ::GetStockObject(NULL_PEN));
++                        ::Polygon(hdc, pts, 3);
++                        ::SelectObject(hdc, hNull);
++                        ::SelectObject(hdc, hOldBr);
++                    }
++                    UINT fmt = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX;
++                    if (hdi.fmt & HDF_RIGHT) fmt |= DT_RIGHT;
++                    else if (hdi.fmt & HDF_CENTER) fmt |= DT_CENTER;
++                    else fmt |= DT_LEFT;
++                    ::DrawText(hdc, text, -1, &rcText, fmt);
++                }
++                ::MoveToEx(hdc, rcClient.left, rcClient.bottom - 1, NULL);
++                ::LineTo(hdc, rcClient.right, rcClient.bottom - 1);
++                ::DeleteObject(hArrow);
++                ::SelectObject(hdc, hOldPen);
++                ::DeleteObject(hPen);
++                if (hOldFont) {
++                    ::SelectObject(hdc, hOldFont);
++                }
++                ::EndPaint(hWnd, &ps);
++                return 0;
++            }
++        }
++        return DefSubclassProc(hWnd, uMsg, wParam, lParam);
++    }
++
++    void ThemeListCtrl(CListCtrl* list, bool dark)
++    {
++        if (!list || !list->GetSafeHwnd()) {
++            return;
++        }
++        if (dark) {
++            list->SetBkColor(Ctl);
++            list->SetTextBkColor(Ctl);
++            list->SetTextColor(Text);
++        }
++        else {
++            list->SetBkColor(GetSysColor(COLOR_WINDOW));
++            list->SetTextBkColor(GetSysColor(COLOR_WINDOW));
++            list->SetTextColor(GetSysColor(COLOR_WINDOWTEXT));
++        }
++        SetWindowTheme(list->GetSafeHwnd(), dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
++        CHeaderCtrl* header = list->GetHeaderCtrl();
++        if (header && header->GetSafeHwnd()) {
++            SetWindowSubclass(header->GetSafeHwnd(), HeaderProc, 1, 0);
++            SetWindowTheme(header->GetSafeHwnd(), dark ? L"DarkMode_ItemsView" : L"Explorer", NULL);
++            header->Invalidate();
++        }
++        list->Invalidate();
++    }
++
++    // Main window tabs (Dialer/Calls/Contacts): custom painted in dark mode
++    static LRESULT CALLBACK TabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR)
++    {
++        if (s_dark) {
++            if (uMsg == WM_ERASEBKGND) {
++                return TRUE;
++            }
++            if (uMsg == WM_PAINT) {
++                PAINTSTRUCT ps;
++                HDC hdcPaint = ::BeginPaint(hWnd, &ps);
++                RECT rcClient;
++                ::GetClientRect(hWnd, &rcClient);
++                // double buffered to avoid flicker
++                HDC hdc = ::CreateCompatibleDC(hdcPaint);
++                HBITMAP bmp = ::CreateCompatibleBitmap(hdcPaint, rcClient.right, rcClient.bottom);
++                HBITMAP oldBmp = (HBITMAP)::SelectObject(hdc, bmp);
++                ::FillRect(hdc, &rcClient, BgBrush());
++                HFONT hFont = (HFONT)::SendMessage(hWnd, WM_GETFONT, 0, 0);
++                HFONT hOldFont = hFont ? (HFONT)::SelectObject(hdc, hFont) : NULL;
++                ::SetBkMode(hdc, TRANSPARENT);
++                int count = TabCtrl_GetItemCount(hWnd);
++                int sel = TabCtrl_GetCurSel(hWnd);
++                POINT pt;
++                ::GetCursorPos(&pt);
++                ::ScreenToClient(hWnd, &pt);
++                HBRUSH hSel = ::CreateSolidBrush(Ctl);
++                HBRUSH hHot = ::CreateSolidBrush(RGB(38, 38, 38));
++                HBRUSH hAccent = ::CreateSolidBrush(Accent);
++                for (int i = 0; i < count; i++) {
++                    RECT rc;
++                    TabCtrl_GetItemRect(hWnd, i, &rc);
++                    bool selected = (i == sel);
++                    bool hot = !selected && ::PtInRect(&rc, pt);
++                    if (selected) {
++                        ::FillRect(hdc, &rc, hSel);
++                        RECT line = rc;
++                        line.top = line.bottom - 2;
++                        ::FillRect(hdc, &line, hAccent);
++                    }
++                    else if (hot) {
++                        ::FillRect(hdc, &rc, hHot);
++                    }
++                    TCHAR text[128] = { 0 };
++                    TCITEM tci = { 0 };
++                    tci.mask = TCIF_TEXT;
++                    tci.pszText = text;
++                    tci.cchTextMax = 127;
++                    TabCtrl_GetItem(hWnd, i, &tci);
++                    ::SetTextColor(hdc, selected ? Text : TextDim);
++                    ::DrawText(hdc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
++                }
++                ::DeleteObject(hSel);
++                ::DeleteObject(hHot);
++                ::DeleteObject(hAccent);
++                if (hOldFont) {
++                    ::SelectObject(hdc, hOldFont);
++                }
++                ::BitBlt(hdcPaint, 0, 0, rcClient.right, rcClient.bottom, hdc, 0, 0, SRCCOPY);
++                ::SelectObject(hdc, oldBmp);
++                ::DeleteObject(bmp);
++                ::DeleteDC(hdc);
++                ::EndPaint(hWnd, &ps);
++                return 0;
++            }
++            if (uMsg == WM_MOUSEMOVE) {
++                // hover effect
++                TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hWnd, 0 };
++                ::TrackMouseEvent(&tme);
++                ::InvalidateRect(hWnd, NULL, FALSE);
++            }
++            if (uMsg == WM_MOUSELEAVE) {
++                ::InvalidateRect(hWnd, NULL, FALSE);
++            }
++        }
++        return DefSubclassProc(hWnd, uMsg, wParam, lParam);
++    }
++
++    void ThemeTabCtrl(CTabCtrl* tab)
++    {
++        if (tab && tab->GetSafeHwnd()) {
++            SetWindowSubclass(tab->GetSafeHwnd(), TabProc, 1, 0);
++            tab->Invalidate();
++        }
++    }
++}
++
++//------------------------------------------------------------------------
++
+ CThemeDialog::CThemeDialog(UINT nIDTemplate, CWnd* pParent /*=NULL*/)
+     : CDialog(nIDTemplate, pParent)
+ {
+@@ -50,39 +266,43 @@ BOOL CThemeDialog::OnInitDialog()
+ HBRUSH CThemeDialog::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
+ {
+     if (m_bAllowDark) {
+-        //WHITE_BRUSH	RGB(255, 255, 255)
+-        //LTGRAY_BRUSH	RGB(192, 192, 192)
+-        //GRAY_BRUSH	RGB(128, 128, 128)
+-        //DKGRAY_BRUSH	RGB(64, 64, 64)
+-        //BLACK_BRUSH	RGB(0, 0, 0)
+         if (m_nLastDark == 1) {
++            // cached brushes (the original code created a new brush on every message)
+             switch (nCtlColor)
+             {
+             case CTLCOLOR_EDIT:
+-                SetTextColor(pDC->m_hDC, RGB(255, 255, 255));
+-                pDC->SetBkMode(TRANSPARENT);
+-                return CreateSolidBrush(RGB(51, 51, 51));
++                pDC->SetTextColor(DarkTheme::Text);
++                pDC->SetBkColor(DarkTheme::Ctl);
++                return DarkTheme::CtlBrush();
+             case CTLCOLOR_LISTBOX:
+-                SetTextColor(pDC->m_hDC, RGB(255, 255, 255));
+-                return CreateSolidBrush(RGB(51, 51, 51));
++                pDC->SetTextColor(DarkTheme::Text);
++                pDC->SetBkColor(DarkTheme::Ctl);
++                return DarkTheme::CtlBrush();
+             case CTLCOLOR_STATIC:
+                 wchar_t cls[64];
+                 GetClassName(pWnd->m_hWnd, cls, 64);
+                 if (wcscmp(cls, L"SysLink") == 0) {
+-                    SetTextColor(pDC->m_hDC, RGB(77, 178, 255));
++                    pDC->SetTextColor(RGB(77, 178, 255));
++                }
++                else if (wcscmp(cls, L"Edit") == 0) {
++                    // read-only edit
++                    pDC->SetTextColor(DarkTheme::TextDim);
++                    pDC->SetBkColor(DarkTheme::Ctl);
++                    return DarkTheme::CtlBrush();
+                 }
+                 else {
+-                    SetTextColor(pDC->m_hDC, RGB(255, 255, 255));
++                    pDC->SetTextColor(DarkTheme::Text);
+                 }
+-                SetBkColor(pDC->m_hDC, RGB(64, 64, 64));
++                pDC->SetBkColor(DarkTheme::Bg);
+                 pDC->SetBkMode(TRANSPARENT);
+-                return (HBRUSH)GetStockObject(DKGRAY_BRUSH);
++                return DarkTheme::BgBrush();
+             case CTLCOLOR_BTN:
+-                SetBkColor(pDC->m_hDC, RGB(64, 64, 64));
++                pDC->SetTextColor(DarkTheme::Text);
++                pDC->SetBkColor(DarkTheme::Bg);
+                 pDC->SetBkMode(TRANSPARENT);
+-                return (HBRUSH)GetStockObject(DKGRAY_BRUSH);
++                return DarkTheme::BgBrush();
+             case CTLCOLOR_DLG:
+-                return (HBRUSH)GetStockObject(DKGRAY_BRUSH);
++                return DarkTheme::BgBrush();
+             }
+         }
+     }
+@@ -99,54 +319,57 @@ void CThemeDialog::OnSettingChange(UINT uFlags, LPCTSTR lpszSection)
+     CDialog::OnSettingChange(uFlags, lpszSection);
+ }
+ 
+-void CThemeDialog::ApplyTheme()
++static void ThemeMfcButton(HWND hWnd, bool dark)
+ {
+-    DWORD value = 1;
+-    DWORD size = sizeof(value);
+-    RegGetValueW(
+-        HKEY_CURRENT_USER,
+-        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+-        L"AppsUseLightTheme",
+-        RRF_RT_REG_DWORD,
+-        nullptr,
+-        &value, // 0 = Dark
+-        &size
+-    );
+-    BOOL currentDark = (value == 0);
+-    if (m_nLastDark == -1 || currentDark != m_nLastDark) {
+-        m_nLastDark = currentDark;
+-        DwmSetWindowAttribute(
+-            m_hWnd,
+-            DWMWA_USE_IMMERSIVE_DARK_MODE,
+-            &currentDark,
+-            sizeof(currentDark)
+-        );
++    CWnd* wnd = CWnd::FromHandlePermanent(hWnd);
++    if (!wnd) {
++        return;
++    }
++    if (CButtonBottom* b = DYNAMIC_DOWNCAST(CButtonBottom, wnd)) {
++        b->SetDark(dark);
++    }
++    else if (CButtonSafe* b = DYNAMIC_DOWNCAST(CButtonSafe, wnd)) {
++        b->SetDark(dark);
++    }
++}
+ 
+-        EnumChildWindows(GetSafeHwnd(), [](HWND hWnd, LPARAM lParam) {
+-            bool allowDark = lParam & (1 << 1);
+-            bool dark = lParam & 1;
+-            wchar_t cls[32]{};
+-            GetClassNameW(hWnd, cls, _countof(cls));
+-            if (wcscmp(cls, L"Button") == 0) {
+-                LONG_PTR style = GetWindowLongPtr(hWnd, GWL_STYLE);
+-                if (((style & BS_TYPEMASK) == BS_PUSHBUTTON
+-                    || (style & BS_TYPEMASK) == BS_DEFPUSHBUTTON
+-                    || (allowDark && (style & BS_TYPEMASK) == BS_OWNERDRAW)
+-                    ) && (!(style & BS_ICON) || allowDark)
+-                    ) {
++void CThemeDialog::ApplyThemeToChildren()
++{
++    BOOL currentDark = m_nLastDark == 1;
++    EnumChildWindows(GetSafeHwnd(), [](HWND hWnd, LPARAM lParam) {
++        bool allowDark = lParam & (1 << 1);
++        bool dark = lParam & 1;
++        wchar_t cls[32]{};
++        GetClassNameW(hWnd, cls, _countof(cls));
++        if (wcscmp(cls, L"Button") == 0) {
++            LONG_PTR style = GetWindowLongPtr(hWnd, GWL_STYLE);
++            LONG_PTR type = style & BS_TYPEMASK;
++            if ((type == BS_PUSHBUTTON
++                || type == BS_DEFPUSHBUTTON
++                || (allowDark && type == BS_OWNERDRAW)
++                ) && (!(style & BS_ICON) || allowDark)
++                ) {
++                SetWindowTheme(hWnd, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
++            }
++            if (allowDark) {
++                if ((style & BS_PUSHLIKE) && (type == BS_CHECKBOX || type == BS_AUTOCHECKBOX)) {
++                    // toggle buttons (mute, hold): drawn as regular buttons
+                     SetWindowTheme(hWnd, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+                 }
+-                if (allowDark) {
+-                    if ((style & BS_TYPEMASK) == BS_AUTOCHECKBOX || (style & BS_TYPEMASK) == BS_AUTORADIOBUTTON) {
+-                        if (dark) {
+-                            SetWindowTheme(hWnd, L"wstr", L"wstr");
+-                        }
+-                        else {
+-                            SetWindowTheme(hWnd, L"Explorer", nullptr);
+-                        }
++                else if (type == BS_AUTOCHECKBOX || type == BS_AUTORADIOBUTTON) {
++                    if (dark) {
++                        SetWindowTheme(hWnd, L"wstr", L"wstr");
++                    }
++                    else {
++                        SetWindowTheme(hWnd, L"Explorer", nullptr);
+                     }
+                 }
+-            } else 
++                if (type == BS_OWNERDRAW) {
++                    ThemeMfcButton(hWnd, dark);
++                }
++            }
++        }
++        else
+             if (allowDark) {
+                 if (wcscmp(cls, L"ComboBox") == 0) {
+                     SetWindowTheme(hWnd, dark ? L"DarkMode_CFD" : L"CFD", nullptr);
+@@ -154,7 +377,7 @@ void CThemeDialog::ApplyTheme()
+                 else if (wcscmp(cls, L"Edit") == 0 || wcscmp(cls, L"Static") == 0 || wcscmp(cls, L"ListBox") == 0) {
+                     SetWindowTheme(hWnd, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+                 }
+-                else if ( wcscmp(cls, L"SysLink") == 0 ) {
++                else if (wcscmp(cls, L"SysLink") == 0) {
+                     LITEM item = { 0 };
+                     item.iLink = 0;
+                     item.mask = LIF_ITEMINDEX | LIF_STATE;
+@@ -163,8 +386,34 @@ void CThemeDialog::ApplyTheme()
+                     ::SendMessage(hWnd, LM_SETITEM, 0, (LPARAM)&item);
+                 }
+             }
+-            return TRUE;
+-            }, m_bAllowDark << 1 | currentDark);
+-        Invalidate(TRUE);
++        return TRUE;
++        }, m_bAllowDark << 1 | currentDark);
++    Invalidate(TRUE);
++}
++
++void CThemeDialog::ApplyTheme()
++{
++    DWORD value = 1;
++    DWORD size = sizeof(value);
++    RegGetValueW(
++        HKEY_CURRENT_USER,
++        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
++        L"AppsUseLightTheme",
++        RRF_RT_REG_DWORD,
++        nullptr,
++        &value, // 0 = Dark
++        &size
++    );
++    BOOL currentDark = (value == 0);
++    DarkTheme::SetActive(currentDark);
++    if (m_nLastDark != (BYTE)currentDark) {
++        m_nLastDark = currentDark;
++        DwmSetWindowAttribute(
++            m_hWnd,
++            DWMWA_USE_IMMERSIVE_DARK_MODE,
++            &currentDark,
++            sizeof(currentDark)
++        );
++        ApplyThemeToChildren();
+     }
+ }
+diff --git a/microsip/ThemeDialog.h b/microsip/ThemeDialog.h
+index c01c690..6cd22a3 100644
+--- a/microsip/ThemeDialog.h
++++ b/microsip/ThemeDialog.h
+@@ -18,12 +18,33 @@
+ 
+ #pragma once
+ 
++// Dark mode: shared palette and helpers (follows the Windows "app mode" setting)
++namespace DarkTheme {
++    const COLORREF Bg = RGB(32, 32, 32);         // window background
++    const COLORREF Ctl = RGB(43, 43, 43);        // edits, lists
++    const COLORREF Btn = RGB(55, 55, 55);        // buttons
++    const COLORREF BtnHover = RGB(70, 70, 70);
++    const COLORREF BtnPushed = RGB(0, 103, 192);
++    const COLORREF Border = RGB(70, 70, 70);
++    const COLORREF Text = RGB(240, 240, 240);
++    const COLORREF TextDim = RGB(160, 160, 160);
++    const COLORREF Accent = RGB(0, 120, 215);
++    HBRUSH BgBrush();
++    HBRUSH CtlBrush();
++    bool IsActive();                             // current dark theme state
++    void SetActive(bool dark);
++    void ThemeListCtrl(CListCtrl* list, bool dark);
++    void ThemeTabCtrl(CTabCtrl* tab);
++}
++
+ class CThemeDialog : public CDialog
+ {
+     // Construction
+ public:
+     CThemeDialog(UINT nIDTemplate, CWnd* pParent = NULL);   // standard constructor
+     virtual void ApplyTheme();
++    void ApplyThemeToChildren();                // re-applies the theme to child controls (e.g. buttons created later)
++    bool IsDark() const { return m_nLastDark == 1; }
+ 
+     // Overrides
+     // ClassWizard generated virtual function overrides
+diff --git a/microsip/mainDlg.cpp b/microsip/mainDlg.cpp
+index b1854f3..df4bc6e 100644
+--- a/microsip/mainDlg.cpp
++++ b/microsip/mainDlg.cpp
+@@ -1978,6 +1978,7 @@ void MainDlg::OnBnClickedMenu()
+ MainDlg::MainDlg(CWnd * pParent /*=NULL*/)
+     : CBaseDialog(MainDlg::IDD, pParent)
+ {
++    m_bAllowDark = true; // dark mode for the main window too
+ #ifdef _DEBUG
+     if (AllocConsole()) {
+         HANDLE console = NULL;
+@@ -2195,7 +2196,7 @@ BOOL MainDlg::OnInitDialog()
+ 
+     int b = MulDiv(16, dpiY, 96);
+     imageListStatus.Create(b, b, ILC_COLOR32, 3, 3);
+-    imageListStatus.SetBkColor(RGB(255, 255, 255));
++    imageListStatus.SetBkColor(CLR_NONE);
+     imageListStatus.Add(LoadImageIcon(IDI_BLANK));
+     imageListStatus.Add(LoadImageIcon(IDI_UNKNOWN));
+     imageListStatus.Add(LoadImageIcon(IDI_OFFLINE));
+@@ -2300,6 +2301,17 @@ void MainDlg::ApplyTheme()
+ {
+     CBaseDialog::ApplyTheme();
+     m_bar.SetTheme(m_nLastDark == 1);
++    DarkTheme::ThemeTabCtrl(&m_mainTab);
++    // pages are child windows and do not get WM_SETTINGCHANGE, so propagate from here
++    if (pageDialer && pageDialer->GetSafeHwnd()) {
++        pageDialer->ApplyTheme();
++    }
++    if (pageCalls && pageCalls->GetSafeHwnd()) {
++        pageCalls->ApplyTheme();
++    }
++    if (pageContacts && pageContacts->GetSafeHwnd()) {
++        pageContacts->ApplyTheme();
++    }
+ }
+ 
+ void MainDlg::InitUI()

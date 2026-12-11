@@ -1,0 +1,153 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', 'tools/**', '.github/workflows/test-musica.yml', '.github/workflows/traffic-alert.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      PJPROJECT_REF: "2.16"
+      BCG729_REF: "1.1.1"
+      DEPS_ROOT: C:\deps
+      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache vcpkg
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-cache
+          key: vcpkg-x86-static-opus-openssl-sqlitecpp-v1
+
+      - name: Dependencies (vcpkg)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\vcpkg-cache | Out-Null
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install opus:x86-windows-static openssl:x86-windows-static sqlitecpp:x86-windows-static
+          if ($LASTEXITCODE) { exit 1 }
+          $inst = "$env:VCPKG_INSTALLATION_ROOT\installed\x86-windows-static"
+          New-Item -ItemType Directory -Force "$env:DEPS_ROOT\include","$env:DEPS_ROOT\lib" | Out-Null
+          Copy-Item "$inst\include\*" "$env:DEPS_ROOT\include" -Recurse -Force
+          Copy-Item "$inst\lib\*.lib" "$env:DEPS_ROOT\lib" -Force
+          # pjproject asks for opus as "libopus.a"
+          Copy-Item "$env:DEPS_ROOT\lib\opus.lib" "$env:DEPS_ROOT\lib\libopus.a" -Force
+          Get-ChildItem "$env:DEPS_ROOT\lib" | Select-Object Name
+
+      - name: Dependencies (bcg729)
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch $env:BCG729_REF https://github.com/BelledonneCommunications/bcg729 C:\src\bcg729
+          cmake -S C:\src\bcg729 -B C:\src\bcg729\build -A Win32 `
+            -DENABLE_SHARED=NO -DENABLE_STATIC=YES -DENABLE_TESTS=NO `
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_INSTALL_PREFIX=C:\src\bcg729\out
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build C:\src\bcg729\build --config Release --target install
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item C:\src\bcg729\out\include\* "$env:DEPS_ROOT\include" -Recurse -Force
+          $lib = Get-ChildItem C:\src\bcg729\out -Recurse -Filter *.lib | Select-Object -First 1
+          Copy-Item $lib.FullName "$env:DEPS_ROOT\lib\bcg729.lib" -Force
+          Write-Host "bcg729 lib: $($lib.FullName)"
+
+      - name: pjproject
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch $env:PJPROJECT_REF https://github.com/pjsip/pjproject C:\b\pjproject
+          Copy-Item build\config_site.h C:\b\pjproject\pjlib\include\pj\config_site.h -Force
+          Copy-Item build\Directory.Build.targets C:\b\Directory.Build.targets -Force
+          Copy-Item microsip C:\b\pjproject\microsip -Recurse -Force
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Cache pjproject
+        id: pjcache
+        uses: actions/cache@v4
+        with:
+          path: C:\b\pjproject\lib
+          key: pjproject-${{ env.PJPROJECT_REF }}-${{ hashFiles('build/config_site.h', 'build/Directory.Build.targets') }}-v1
+
+      - name: Build pjproject
+        if: steps.pjcache.outputs.cache-hit != 'true'
+        working-directory: C:\b\pjproject
+        run: msbuild pjproject-vs14.sln /t:libpjproject /p:Configuration=Release-Static /p:Platform=Win32 /m /v:m /nologo
+
+      - name: Build MicroSIP
+        working-directory: C:\b\pjproject\microsip
+        run: |
+          msbuild microsip.vcxproj /p:Configuration=Release /p:Platform=Win32 /m /v:m /nologo
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\t2 | Out-Null
+          $exe = Get-ChildItem C:\b\pjproject\microsip -Recurse -Filter *.exe | Where-Object { $_.FullName -match 'Release' } | Select-Object -First 1
+          Write-Host "exe: $($exe.FullName)"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe.FullName out\MicroSIP.exe
+          (Get-FileHash out\MicroSIP.exe -Algorithm SHA256).Hash | Tee-Object out\SHA256.txt
+
+      - name: Media query test
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars32.bat`" && cl /nologo /std:c++17 /EHsc /MT build\media_test.cpp microsip\MediaControl.cpp /Fe:C:\t2\media_test.exe /Fo:C:\t2\ user32.lib ole32.lib oleaut32.lib"
+          C:\t2\media_test.exe
+          Write-Host "exit=$LASTEXITCODE"
+          $dump = "$vs\VC\Tools\MSVC"
+          $db = Get-ChildItem $dump -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x86' } | Select-Object -First 1
+          & $db.FullName /nologo /imports out\MicroSIP.exe | Select-String -Pattern '^\s+\S+\.dll' | ForEach-Object { Write-Host "IMPORT $_" }
+          & $db.FullName /nologo /imports out\MicroSIP.exe | Select-String -Pattern 'Delay Load|winrt' | ForEach-Object { Write-Host "WINRT $_" }
+
+      - name: Screenshots
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\t | Out-Null
+          Copy-Item out\MicroSIP.exe C:\t\MicroSIP.exe
+          $d = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\MicroSIP.exe"
+          New-Item $d -Force | Out-Null
+          Set-ItemProperty $d -Name DumpFolder -Value "C:\dumps" -Type ExpandString
+          Set-ItemProperty $d -Name DumpType -Value 2 -Type DWord
+          Copy-Item C:\b\pjproject\microsip\Release\microsip.pdb C:\t\ -ErrorAction SilentlyContinue
+          $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+          Set-ItemProperty $k -Name AppsUseLightTheme -Value 0 -Type DWord
+          pwsh -File build\screenshot.ps1 -Exe C:\t\MicroSIP.exe -Out out\screens -Prefix "dark-"
+          Set-ItemProperty $k -Name AppsUseLightTheme -Value 1 -Type DWord
+          pwsh -File build\screenshot.ps1 -Exe C:\t\MicroSIP.exe -Out out\screens -Prefix "light-"
+          Start-Sleep 5
+          $dump = Get-ChildItem C:\dumps -Filter *.dmp -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($dump) {
+            $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe" -ErrorAction SilentlyContinue
+            Write-Host "dump: $($dump.FullName) cdb: $cdb"
+            if ($cdb) { & $cdb.FullName -z $dump.FullName -y "C:\t;srv*C:\sym*https://msdl.microsoft.com/download/symbols" -c ".ecxr; kb 40; q" | Select-String -Pattern "^[0-9a-f]{8} |ExceptionCode|microsip|MicroSIP" | ForEach-Object { Write-Host "CDB $_" } }
+          }
+
+      - name: Publish to build-output branch
+        shell: pwsh
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          $sha = "${{ github.sha }}"
+          Copy-Item out C:\publish -Recurse
+          git checkout --orphan build-output
+          git rm -rf --quiet .
+          Get-ChildItem -Force | Where-Object { $_.Name -ne ".git" } | Remove-Item -Recurse -Force
+          Copy-Item C:\publish\* . -Recurse
+          "Build of $sha" | Out-File BUILD.txt
+          git add -A
+          git commit -m "Build of $sha"
+          git push -f origin build-output
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicroSIP-darkmode
+          path: out

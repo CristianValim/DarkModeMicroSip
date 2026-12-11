@@ -1,0 +1,47 @@
+Subject: Two patches for 3.23.7: dark main window + option to pause music during calls
+
+Hello,
+
+I use MicroSIP every day at work and made two small changes on top of the
+3.23.7 source. Both are ready as unified diffs (git apply, from the folder that
+contains "microsip/"), independent of each other, with screenshots and the
+build setup here:
+
+https://github.com/CristianValim/DarkModeMicroSip
+
+1) Dark mode for the main window (patches/microsip-3.23.7-darkmode.patch)
+3.23 already turns Settings, Account, the incoming call window, etc. dark when
+Windows is in dark app mode, but the main window stayed light. The patch
+extends the existing CThemeDialog mechanism (m_bAllowDark) to the main window
+and its pages: dialer buttons, call buttons, speed dial and bottom buttons,
+tabs, Calls/Contacts lists and headers, sliders. It follows the Windows setting
+live; light mode is unchanged. It also caches the brushes returned from
+CThemeDialog::OnCtlColor, which currently creates a new brush on every
+WM_CTLCOLOR* message.
+
+2) Option to pause music during calls (patches/microsip-3.23.7-pauseMediaOnCall.patch)
+New [Settings] option pauseMediaOnCall, off by default.
+- When an outgoing call starts (CALLING) or a call is answered (CONFIRMED),
+  MicroSIP checks whether any media is playing, using the Windows Global
+  System Media Transport Controls (read-only). Only if something is playing
+  does it send VK_MEDIA_PLAY_PAUSE, like the user pressing the key.
+- When the last call ends, it sends the key again only if MicroSIP paused the
+  music itself and nothing is playing again already. Hold/unhold and a second
+  call do not toggle anything.
+- onShellHookMessage ignores MicroSIP's own key for 1.5 s, so with "Handle
+  Media Buttons" enabled it never answers or holds a call.
+- The check runs on a worker thread (MediaControl.cpp, C++/WinRT, no PCH,
+  /std:c++17) and posts the result back with a new UM_MEDIA_QUERY message.
+- The WinRT DLLs are delay-loaded and probed before use, so the exe still
+  starts on Windows 7; there the option simply does nothing.
+
+Tested: both build with VS 2022 (v143) against pjproject 2.16, Release Win32;
+the exe starts and runs normally, and the media query works on Windows Server
+2022. I also used the music option for real calls on my work PC (Windows,
+Spotify Web in Chrome): the music pauses when the call starts and resumes after
+hang-up.
+
+Feel free to use them as they are or adapt them in any way.
+
+Thank you for MicroSIP!
+Cristian Silva

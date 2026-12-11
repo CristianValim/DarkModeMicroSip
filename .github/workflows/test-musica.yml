@@ -1,0 +1,27 @@
+name: test-musica
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the script the way MicroSIP would (Windows PowerShell 5.1)
+        shell: cmd
+        run: |
+          echo x> %TEMP%\microsip-music-paused.txt
+          powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File tools\MicroSIP-musica.ps1 pause 912345678
+          echo pause exit=%ERRORLEVEL%
+          powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File tools\MicroSIP-musica.ps1 resume 912345678
+          echo resume exit=%ERRORLEVEL%
+          echo x> %TEMP%\microsip-music-paused.txt
+          powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File tools\MicroSIP-musica.ps1 resume 912345678
+          echo forced-resume exit=%ERRORLEVEL%
+          echo x> %TEMP%\microsip-music-paused.txt
+          powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File tools\MicroSIP-musica.ps1 resume -Key f10 912345678
+          echo forced-resume-f10 exit=%ERRORLEVEL%
+          if exist %TEMP%\microsip-music-paused.txt (echo state NOT removed) else (echo state removed)
+          type %TEMP%\microsip-music.log
+          powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Runtime.WindowsRuntime; [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null; 'WinRT OK'"

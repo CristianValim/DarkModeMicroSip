@@ -1,0 +1,105 @@
+name: traffic-alert
+
+# Every hour, checks the repository traffic (views and clones) and sends a
+# Telegram message when the numbers go up.
+# Needs three repository secrets:
+#   TRAFFIC_TOKEN       fine-grained token with "Administration: read-only" on this repo
+#   TELEGRAM_BOT_TOKEN  bot token from @BotFather
+#   TELEGRAM_CHAT_ID    chat id that receives the alerts
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore last state
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: traffic-state-${{ github.run_id }}
+          restore-keys: traffic-state-
+
+      - name: Check traffic
+        env:
+          GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          BOT: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p state
+          python3 - <<'EOF'
+          import json, os, urllib.request, urllib.parse
+
+          repo = os.environ["REPO"]
+
+          def gh(path):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/traffic/{path}",
+                  headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                           "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+
+          def telegram(text):
+              data = urllib.parse.urlencode({"chat_id": os.environ["CHAT"], "text": text}).encode()
+              urllib.request.urlopen(f"https://api.telegram.org/bot{os.environ['BOT']}/sendMessage", data, timeout=30)
+
+          views = gh("views")
+          clones = gh("clones")
+          referrers = gh("popular/referrers")
+          paths = gh("popular/paths")
+
+          now = {
+              "views": {d["timestamp"][:10]: [d["count"], d["uniques"]] for d in views.get("views", [])},
+              "clones": {d["timestamp"][:10]: [d["count"], d["uniques"]] for d in clones.get("clones", [])},
+          }
+
+          path = "state/traffic.json"
+          if not os.path.exists(path):
+              json.dump(now, open(path, "w"))
+              telegram(f"{repo}: traffic alert active.\n"
+                       f"Last 14 days: {views.get('count', 0)} views ({views.get('uniques', 0)} unique), "
+                       f"{clones.get('count', 0)} clones.")
+              raise SystemExit(0)
+
+          before = json.load(open(path))
+
+          def delta(kind):
+              n = u = 0
+              for day, (c, uq) in now[kind].items():
+                  pc, pu = before.get(kind, {}).get(day, [0, 0])
+                  n += max(0, c - pc)
+                  u += max(0, uq - pu)
+              return n, u
+
+          dv, duv = delta("views")
+          dc, duc = delta("clones")
+          json.dump(now, open(path, "w"))
+
+          if dv or dc:
+              lines = [f"{repo}: new activity"]
+              if dv:
+                  lines.append(f"+{dv} views ({duv} new unique)")
+              if dc:
+                  lines.append(f"+{dc} clones ({duc} new unique)")
+              if referrers:
+                  lines.append("From: " + ", ".join(f"{r['referrer']} ({r['count']})" for r in referrers[:5]))
+              if paths:
+                  lines.append("Pages: " + ", ".join(f"{p['path']} ({p['count']})" for p in paths[:5]))
+              lines.append("(GitHub updates these numbers with a delay of a few hours; your own visits count too.)")
+              telegram("\n".join(lines))
+              print("alert sent")
+          else:
+              print("no change")
+          EOF
+
+      - name: Save state
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: traffic-state-${{ github.run_id }}

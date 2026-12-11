@@ -1,0 +1,425 @@
+diff --git a/microsip/MediaControl.cpp b/microsip/MediaControl.cpp
+new file mode 100644
+index 0000000..9d1e514
+--- /dev/null
++++ b/microsip/MediaControl.cpp
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (C) 2011-2026 MicroSIP (http://www.microsip.org)
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ */
++
++
++// Compiled without the precompiled header and with C++17 (C++/WinRT).
++#include <windows.h>
++#include <thread>
++#ifdef GetCurrentTime
++#undef GetCurrentTime
++#endif
++#include <winrt/base.h>
++#include <winrt/Windows.Foundation.h>
++#include <winrt/Windows.Foundation.Collections.h>
++#include <winrt/Windows.Media.Control.h>
++#include "MediaControl.h"
++
++#pragma comment(lib, "runtimeobject.lib")
++
++using namespace winrt::Windows::Media::Control;
++
++// The WinRT DLLs are delay-loaded (Windows 7 does not have them), so check they
++// exist before touching any WinRT code. On Windows 10 builds older than 1809 the
++// media session manager class is missing: that just throws and is caught below.
++static bool IsWinRtAvailable()
++{
++    static int available = -1;
++    if (available == -1) {
++        HMODULE h1 = LoadLibraryExW(L"api-ms-win-core-winrt-l1-1-0.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++        HMODULE h2 = LoadLibraryExW(L"api-ms-win-core-winrt-error-l1-1-1.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++        available = (h1 && h2) ? 1 : 0;
++    }
++    return available == 1;
++}
++
++static int QueryPlaying()
++{
++    if (!IsWinRtAvailable()) {
++        return MEDIA_QUERY_UNKNOWN;
++    }
++    try {
++        winrt::init_apartment(winrt::apartment_type::multi_threaded);
++    }
++    catch (...) {
++    }
++    int result = MEDIA_QUERY_UNKNOWN;
++    try {
++        auto op = GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
++        if (op.wait_for(std::chrono::seconds(3)) == winrt::Windows::Foundation::AsyncStatus::Completed) {
++            auto manager = op.GetResults();
++            result = MEDIA_QUERY_NOT_PLAYING;
++            for (auto const& session : manager.GetSessions()) {
++                if (session.GetPlaybackInfo().PlaybackStatus() == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) {
++                    result = MEDIA_QUERY_PLAYING;
++                    break;
++                }
++            }
++        }
++    }
++    catch (...) {
++        result = MEDIA_QUERY_UNKNOWN;
++    }
++    winrt::uninit_apartment();
++    return result;
++}
++
++void MediaQueryPlayingAsync(HWND hWnd, UINT msg, WPARAM tag)
++{
++    try {
++        std::thread([hWnd, msg, tag]() {
++            int result = QueryPlaying();
++            ::PostMessage(hWnd, msg, tag, (LPARAM)result);
++        }).detach();
++    }
++    catch (...) {
++        ::PostMessage(hWnd, msg, tag, (LPARAM)MEDIA_QUERY_UNKNOWN);
++    }
++}
+diff --git a/microsip/MediaControl.h b/microsip/MediaControl.h
+new file mode 100644
+index 0000000..3ab38f8
+--- /dev/null
++++ b/microsip/MediaControl.h
+@@ -0,0 +1,35 @@
++/*
++ * Copyright (C) 2011-2026 MicroSIP (http://www.microsip.org)
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
++ */
++
++
++#pragma once
++
++// Pause media playback (Spotify, browser, etc.) during calls.
++// Uses the Windows "Global System Media Transport Controls" (Windows 10 1809+)
++// only to READ whether something is playing; the play/pause itself is done with
++// the standard media key, exactly like the user pressing it on the keyboard.
++
++enum {
++    MEDIA_QUERY_UNKNOWN = -1,
++    MEDIA_QUERY_NOT_PLAYING = 0,
++    MEDIA_QUERY_PLAYING = 1,
++};
++
++// Asks, on a worker thread, whether any media session is playing.
++// When done, posts msg to hWnd with wParam = tag and lParam = MEDIA_QUERY_*.
++void MediaQueryPlayingAsync(HWND hWnd, UINT msg, WPARAM tag);
+diff --git a/microsip/global.h b/microsip/global.h
+index 7274df3..538ed92 100644
+--- a/microsip/global.h
++++ b/microsip/global.h
+@@ -63,6 +63,7 @@ enum EUserWndMessages
+     UM_NETWORK_CHANGE,
+     UM_RESTART,
+     UM_RECREATE,
++    UM_MEDIA_QUERY,
+ 
+     IDT_TIMER_IDLE,
+     IDT_TIMER_TONE,
+@@ -84,6 +85,7 @@ enum EUserWndMessages
+     IDT_TIMER_DTMF,
+     IDT_TIMER_CUSTOM,
+     IDT_TIMER_VERSION,
++    IDT_TIMER_MEDIA_RESUME,
+     UM_CLOSETAB,
+     UM_DBLCLICKTAB,
+     UM_QUERYTAB,
+diff --git a/microsip/mainDlg.cpp b/microsip/mainDlg.cpp
+index df4bc6e..3b5dbfe 100644
+--- a/microsip/mainDlg.cpp
++++ b/microsip/mainDlg.cpp
+@@ -35,6 +35,7 @@
+ #include "Hid.h"
+ #include "CMask.h"
+ #include "Domain/Contact.h"
++#include "MediaControl.h"
+ 
+ #include <winuser.h>
+ #include <windows.h>
+@@ -524,9 +525,11 @@ LRESULT MainDlg::onCallState(WPARAM wParam, LPARAM lParam)
+             PostRunCmd(URLMask(accountSettings.cmdOutgoingCall, &sipuri, call_info->acc_id, user_data), params);
+         }
+         //--
++        MediaPauseForCall();
+     }
+     statistics.postCallState3 = 1;
+     if (call_info->state == PJSIP_INV_STATE_CONFIRMED) {
++        MediaPauseForCall();
+         PostMessage(WM_TIMER, IDT_TIMER_CALL, NULL);
+         SetTimer(IDT_TIMER_CALL, 1000, NULL);
+         if (call_info->role == PJSIP_ROLE_UAS) {
+@@ -679,6 +682,11 @@ LRESULT MainDlg::onCallState(WPARAM wParam, LPARAM lParam)
+ 
+     bool hasCalls = messagesDlg->GetCallsCount();
+ 
++    if (call_info->state == PJSIP_INV_STATE_DISCONNECTED && mediaPauseState) {
++        // checked a moment later, when the call is gone from the list
++        SetTimer(IDT_TIMER_MEDIA_RESUME, 1000, NULL);
++    }
++
+     if (call_info->role == PJSIP_ROLE_UAS) {
+         if (call_info->state != PJSIP_INV_STATE_INCOMING && call_info->state != PJSIP_INV_STATE_EARLY) {
+             int count = ringinDlgs.GetCount();
+@@ -1906,6 +1914,7 @@ BEGIN_MESSAGE_MAP(MainDlg, CBaseDialog)
+     ON_MESSAGE(UM_RECREATE, OnRecreate)
+     ON_MESSAGE(UM_NETWORK_CHANGE, OnNetworkChange)
+     ON_MESSAGE(UM_CALL_ANSWER, onCallAnswer)
++    ON_MESSAGE(UM_MEDIA_QUERY, onMediaQuery)
+     ON_MESSAGE(UM_CALL_HANGUP, onCallHangup)
+     ON_MESSAGE(UM_TAB_ICON_UPDATE, onTabIconUpdate)
+     ON_MESSAGE(UM_ON_ACCOUNT, OnAccount)
+@@ -3376,6 +3385,12 @@ void MainDlg::OnTimer(UINT_PTR TimerVal)
+         KillTimer(IDT_TIMER_VERSION);
+         OnTimerVersion();
+     }
++    else if (TimerVal == IDT_TIMER_MEDIA_RESUME) {
++        KillTimer(IDT_TIMER_MEDIA_RESUME);
++        if (!messagesDlg->GetCallsCount()) {
++            MediaResumeAfterCalls();
++        }
++    }
+     else
+                                             if (TimerVal == IDT_TIMER_IDLE) {
+                                                 if (is_pjsua_running() && m_PresenceStatus != PJRPID_ACTIVITY_BUSY) {
+@@ -5254,6 +5269,10 @@ bool MainDlg::CommandCallPickup(CString number)
+ 
+ LRESULT MainDlg::onShellHookMessage(WPARAM wParam, LPARAM lParam)
+ {
++    if (wParam == HSHELL_APPCOMMAND && GetTickCount64() < mediaIgnoreUntil) {
++        // our own play/pause key (pauseMediaOnCall): must not hold/answer calls
++        return 0;
++    }
+     if (wParam == HSHELL_APPCOMMAND) {
+         int nCmd = GET_APPCOMMAND_LPARAM(lParam);
+         if (nCmd == APPCOMMAND_MEDIA_PLAY ||
+@@ -5292,6 +5311,75 @@ LRESULT MainDlg::onShellHookMessage(WPARAM wParam, LPARAM lParam)
+     return 0;
+ }
+ 
++//------------------------------------------------------------------------
++// pauseMediaOnCall: pause music while on a call, resume when all calls ended.
++// Only presses the media key if something is playing, and on resume only if
++// it was paused by us and is not playing again already.
++//------------------------------------------------------------------------
++
++void MainDlg::MediaSendPlayPause()
++{
++    mediaIgnoreUntil = GetTickCount64() + 1500;
++    INPUT inputs[2] = {};
++    inputs[0].type = INPUT_KEYBOARD;
++    inputs[0].ki.wVk = VK_MEDIA_PLAY_PAUSE;
++    inputs[1].type = INPUT_KEYBOARD;
++    inputs[1].ki.wVk = VK_MEDIA_PLAY_PAUSE;
++    inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
++    SendInput(2, inputs, sizeof(INPUT));
++}
++
++void MainDlg::MediaPauseForCall()
++{
++    if (!accountSettings.pauseMediaOnCall) {
++        return;
++    }
++    if (mediaPauseState == 1 || mediaPauseState == 2) {
++        return; // already checking or paused
++    }
++    if (mediaPauseState == 3) {
++        // new call while checking for resume: we still own the pause
++        mediaPauseState = 2;
++        return;
++    }
++    mediaPauseState = 1;
++    MediaQueryPlayingAsync(m_hWnd, UM_MEDIA_QUERY, 1);
++}
++
++void MainDlg::MediaResumeAfterCalls()
++{
++    if (mediaPauseState == 1) {
++        mediaPauseState = 0; // check still running: its result will be ignored
++        return;
++    }
++    if (mediaPauseState != 2) {
++        return;
++    }
++    mediaPauseState = 3;
++    MediaQueryPlayingAsync(m_hWnd, UM_MEDIA_QUERY, 3);
++}
++
++LRESULT MainDlg::onMediaQuery(WPARAM wParam, LPARAM lParam)
++{
++    int result = (int)lParam;
++    if (wParam == 1 && mediaPauseState == 1) {
++        if (result == MEDIA_QUERY_PLAYING && messagesDlg->GetCallsCount()) {
++            MediaSendPlayPause();
++            mediaPauseState = 2;
++        }
++        else {
++            mediaPauseState = 0;
++        }
++    }
++    else if (wParam == 3 && mediaPauseState == 3) {
++        mediaPauseState = 0;
++        if (result == MEDIA_QUERY_NOT_PLAYING) {
++            MediaSendPlayPause();
++        }
++    }
++    return 0;
++}
++
+ LRESULT MainDlg::onCallAnswer(WPARAM wParam, LPARAM lParam)
+ {
+     if (is_pjsua_running()) {
+diff --git a/microsip/mainDlg.h b/microsip/mainDlg.h
+index 7e0dc7b..111e7b0 100644
+--- a/microsip/mainDlg.h
++++ b/microsip/mainDlg.h
+@@ -147,6 +147,12 @@ public:
+     void OnTimerProgress();
+     void OnTimerCall();
+     void OnTimerVersion();
++    // pause media during calls (pauseMediaOnCall)
++    void MediaPauseForCall();
++    void MediaResumeAfterCalls();
++    void MediaSendPlayPause();
++    int mediaPauseState = 0; // 0 = idle, 1 = checking, 2 = paused by us, 3 = checking for resume
++    ULONGLONG mediaIgnoreUntil = 0;
+     void OnTimerNetworkChange();
+ 
+     void UsersDirectoryLoad(bool update = false);
+@@ -251,6 +257,7 @@ public:
+     afx_msg void OnSize(UINT type, int w, int h);
+     afx_msg LRESULT onShellHookMessage(WPARAM wParam, LPARAM lParam);
+     afx_msg LRESULT onCallAnswer(WPARAM wParam, LPARAM lParam);
++    afx_msg LRESULT onMediaQuery(WPARAM wParam, LPARAM lParam);
+     afx_msg LRESULT onCallHangup(WPARAM wParam, LPARAM lParam);
+     afx_msg LRESULT onTabIconUpdate(WPARAM wParam, LPARAM lParam);
+     afx_msg LRESULT onPlayerPlay(WPARAM wParam, LPARAM lParam);
+diff --git a/microsip/microsip.vcxproj b/microsip/microsip.vcxproj
+index 2f1b60a..71e4a92 100644
+--- a/microsip/microsip.vcxproj
++++ b/microsip/microsip.vcxproj
+@@ -345,6 +345,13 @@
+       <AdditionalManifestFiles>custom.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
+     </Manifest>
+   </ItemDefinitionGroup>
++  <ItemDefinitionGroup>
++    <Link>
++      <!-- WinRT (pauseMediaOnCall) only loaded when used: keeps Windows 7 working -->
++      <DelayLoadDLLs>api-ms-win-core-winrt-l1-1-0.dll;api-ms-win-core-winrt-error-l1-1-1.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
++      <AdditionalDependencies>%(AdditionalDependencies);delayimp.lib</AdditionalDependencies>
++    </Link>
++  </ItemDefinitionGroup>
+   <ItemGroup>
+     <ClCompile Include="AAOptionsDlg.cpp" />
+     <ClCompile Include="AccountDlg.cpp" />
+@@ -426,6 +433,10 @@
+       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
+       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">Create</PrecompiledHeader>
+     </ClCompile>
++    <ClCompile Include="MediaControl.cpp">
++      <PrecompiledHeader>NotUsing</PrecompiledHeader>
++      <LanguageStandard>stdcpp17</LanguageStandard>
++    </ClCompile>
+     <ClCompile Include="ThemeDialog.cpp" />
+     <ClCompile Include="TransferDlg.cpp" />
+   </ItemGroup>
+@@ -491,6 +502,7 @@
+     <ClInclude Include="StatusBar.h" />
+     <ClInclude Include="stdafx.h" />
+     <ClInclude Include="targetver.h" />
++    <ClInclude Include="MediaControl.h" />
+     <ClInclude Include="ThemeDialog.h" />
+     <ClInclude Include="TransferDlg.h" />
+     <ClInclude Include="Utils\StringConverter.h" />
+diff --git a/microsip/microsip.vcxproj.filters b/microsip/microsip.vcxproj.filters
+index d52b2e2..de7c146 100644
+--- a/microsip/microsip.vcxproj.filters
++++ b/microsip/microsip.vcxproj.filters
+@@ -174,6 +174,9 @@
+     <ClCompile Include="ButtonSafe.cpp">
+       <Filter>Source Files</Filter>
+     </ClCompile>
++    <ClCompile Include="MediaControl.cpp">
++      <Filter>Source Files</Filter>
++    </ClCompile>
+     <ClCompile Include="ThemeDialog.cpp">
+       <Filter>Source Files</Filter>
+     </ClCompile>
+@@ -356,6 +359,9 @@
+     <ClInclude Include="ButtonSafe.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
++    <ClInclude Include="MediaControl.h">
++      <Filter>Header Files</Filter>
++    </ClInclude>
+     <ClInclude Include="ThemeDialog.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+diff --git a/microsip/settings.cpp b/microsip/settings.cpp
+index 72549c4..d7093cc 100644
+--- a/microsip/settings.cpp
++++ b/microsip/settings.cpp
+@@ -886,6 +886,11 @@ void AccountSettings::SettingsLoad(CString filename)
+     str.ReleaseBuffer();
+     noIgnoreCall = str == "1" ? 1 : 0;
+ 
++    ptr = str.GetBuffer(256);
++    GetPrivateProfileString(section, _T("pauseMediaOnCall"), NULL, ptr, 256, filename);
++    str.ReleaseBuffer();
++    pauseMediaOnCall = str == "1" ? 1 : 0;
++
+     ptr = cmdOutgoingCall.GetBuffer(256);
+     GetPrivateProfileString(section, _T("cmdOutgoingCall"), NULL, ptr, 256, filename);
+     cmdOutgoingCall.ReleaseBuffer();
+@@ -1201,6 +1206,7 @@ void AccountSettings::SettingsSave(CString filename)
+     str.Format(_T("%d"), maxConcurrentCalls);
+     WritePrivateProfileString(section, _T("maxConcurrentCalls"), str, filename);
+     WritePrivateProfileString(section, _T("noIgnoreCall"), noIgnoreCall ? _T("1") : _T("0"), filename);
++    WritePrivateProfileString(section, _T("pauseMediaOnCall"), pauseMediaOnCall ? _T("1") : _T("0"), filename);
+     WritePrivateProfileString(section, _T("cmdOutgoingCall"), _T("\"") + cmdOutgoingCall + _T("\""), filename);
+     WritePrivateProfileString(section, _T("cmdIncomingCall"), _T("\"") + cmdIncomingCall + _T("\""), filename);
+     WritePrivateProfileString(section, _T("cmdCallRing"), _T("\"") + cmdCallRing + _T("\""), filename);
+diff --git a/microsip/settings.h b/microsip/settings.h
+index 06837e8..1a339fd 100644
+--- a/microsip/settings.h
++++ b/microsip/settings.h
+@@ -162,6 +162,7 @@ struct AccountSettings {
+ 	int maxConcurrentCalls;
+ 	bool callWaiting;
+ 	bool noIgnoreCall;
++	bool pauseMediaOnCall;
+ 
+ 	CString cmdOutgoingCall;
+ 	CString cmdIncomingCall; 
