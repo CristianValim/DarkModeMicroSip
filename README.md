@@ -96,7 +96,7 @@ GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)): p
 G.729, VS 2022, Release Win32. Built without video (like MicroSIP Lite). The resulting `MicroSIP.exe`
 is pushed to the [`build-output`](../../tree/build-output) branch and attached to each release.
 
-The first commit is the untouched 3.23.7 source from microsip.org; all changes are in later commits.
+The source in this repository is MicroSIP 3.23.7 with the two changes below applied. The same changes are also available as standalone patches in `patches/`, which apply to the untouched official source.
 
 ## License
 
