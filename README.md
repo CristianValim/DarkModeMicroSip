@@ -4,6 +4,8 @@ Unofficial build of [MicroSIP](https://www.microsip.org) 3.23.7 (the open-source
 with two small additions, built from the official source. Each one is also available as a standalone
 patch in [`patches/`](patches/).
 
+> **Note:** this build is based on the latest MicroSIP source code available (3.23.7). A 3.23.11 executable has been published by MicroSIP, but its source code is not available yet, so these patches have not been applied to it.
+
 ![Dark and light mode](docs/screenshots.png)
 
 ## Download
