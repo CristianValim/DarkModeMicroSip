@@ -75,9 +75,6 @@ pauseMediaOnCall=1
 
 Patch: [`patches/microsip-3.23.7-pauseMediaOnCall.patch`](patches/microsip-3.23.7-pauseMediaOnCall.patch)
 
-[`tools/MicroSIP-musica.ps1`](tools/MicroSIP-musica.ps1) does the same with the existing `cmd*`
-event commands, for the unmodified MicroSIP.
-
 ## Applying the patches
 
 From a folder that contains the official source as `microsip/`:
