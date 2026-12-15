@@ -25,6 +25,22 @@ Things to know:
   password saved by the official build cannot be read: enter it again once.
 - Built without video (like MicroSIP Lite).
 
+### Or apply the patches yourself
+
+If you prefer to build from the official source, apply the patches to a copy of MicroSIP 3.23.7:
+
+1. Get the official source (`microsip/` folder) from [microsip.org](https://www.microsip.org).
+2. From the folder that contains `microsip/`, run:
+
+   ```
+   git apply path/to/DarkModeMicroSip/patches/microsip-3.23.7-darkmode.patch
+   git apply path/to/DarkModeMicroSip/patches/microsip-3.23.7-pauseMediaOnCall.patch
+   ```
+
+3. Build with the workflow in `.github/workflows/build.yml`, or with the same toolchain.
+
+The two patches are independent and can be applied in either order.
+
 ## 1. Dark mode for the main window
 
 MicroSIP 3.23 already switches some windows (Settings, Account, incoming call…) to dark when Windows
