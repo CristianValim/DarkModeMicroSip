@@ -3,7 +3,7 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['README.md', 'tools/**', '.github/workflows/test-musica.yml', '.github/workflows/traffic-alert.yml']
+    paths-ignore: ['README.md', 'tools/**']
   workflow_dispatch:
 
 permissions:
