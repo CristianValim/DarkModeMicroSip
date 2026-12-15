@@ -75,17 +75,6 @@ pauseMediaOnCall=1
 
 Patch: [`patches/microsip-3.23.7-pauseMediaOnCall.patch`](patches/microsip-3.23.7-pauseMediaOnCall.patch)
 
-## Applying the patches
-
-From a folder that contains the official source as `microsip/`:
-
-```
-git apply microsip-3.23.7-darkmode.patch
-git apply microsip-3.23.7-pauseMediaOnCall.patch
-```
-
-They are independent and can be applied in either order.
-
 ## Build
 
 GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)): pjproject 2.16
